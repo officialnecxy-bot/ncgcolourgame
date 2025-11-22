@@ -1,0 +1,1186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NCG Premium - Royal Fire Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Outfit:wght@300;400;600;800&family=Oswald:wght@700&display=swap" rel="stylesheet">
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, increment } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCkqIJH7LknUeLW4xMGtMe04YH1TQUkr3Y",
+            authDomain: "pro-ncgames.firebaseapp.com",
+            databaseURL: "https://pro-ncgames-default-rtdb.firebaseio.com",
+            projectId: "pro-ncgames",
+            storageBucket: "pro-ncgames.firebasestorage.app",
+            messagingSenderId: "450079391060",
+            appId: "1:450079391060:web:8c143d9d0763b45c485cc1"
+        }; 
+
+        window.DEFAULT_AVATAR = "fas fa-shield-halved"; 
+        window.userProfile = { username: "Guest", avatar: window.DEFAULT_AVATAR };
+        
+        const savedBal = localStorage.getItem('ncg_balance');
+        window.balance = savedBal ? parseFloat(savedBal) : 0.00; 
+        window.isDataLoaded = !!savedBal; 
+
+        let app, auth, db;
+        try {
+            app = initializeApp(firebaseConfig);
+            auth = getAuth(app);
+            db = getFirestore(app);
+            window.dbRef = { db, updateDoc, increment };
+            window.authRef = auth;
+        } catch(e) { console.error("Firebase Init Error", e); }
+
+        if(auth) {
+            onAuthStateChanged(auth, (user) => {
+                if (user) {
+                    const userId = user.uid;
+                    const userRef = doc(db, "users", userId);
+                    
+                    onSnapshot(userRef, async (docSnap) => {
+                        if (docSnap.exists()) {
+                            const data = docSnap.data();
+                            const serverBal = parseFloat(data.balance.toFixed(2));
+                            window.balance = serverBal;
+                            window.userProfile.username = data.username || "Player";
+                            window.hasDeposited100 = data.hasDeposited100 || false;
+                            window.isDataLoaded = true;
+                            localStorage.setItem('ncg_balance', serverBal);
+                            updateBalanceUI();
+                            updateProfileUI();
+                        } else {
+                            await setDoc(userRef, { 
+                                balance: 250.00, 
+                                username: `User-${userId.substring(0,4).toUpperCase()}`, 
+                                hasDeposited100: false 
+                            });
+                        }
+                    });
+
+                    window.isLoggedIn = true;
+                    window.authData = { userId, userRef, sixDigitId: userId.substring(0,6).toUpperCase() };
+                    closeModal('auth-modal');
+                    closeModal('login-signup-modal');
+                    showToast(getTrans('login_success'), "green");
+
+                } else {
+                    window.isLoggedIn = false;
+                    if(!window.isDataLoaded) window.balance = 250.00;
+                    window.userProfile.username = "Guest";
+                    window.authData = null;
+                    updateBalanceUI();
+                    updateProfileUI();
+                }
+            });
+        }
+
+        // --- AUTH FUNCTIONS ---
+        window.handleAuthAction = async function() {
+            const activeTab = document.querySelector('.auth-tab.active').dataset.tab;
+            const mobile = document.getElementById('auth-mobile-input').value.trim();
+            const password = document.getElementById('auth-password-input').value.trim();
+            const btn = document.getElementById('auth-action-btn');
+            const originalText = btn.innerHTML;
+
+            if(mobile.length !== 10) return showToast(getTrans('invalid_mobile'), "red");
+            if(password.length < 6) return showToast(getTrans('pass_short'), "red");
+
+            const email = `${mobile}@ncg.com`;
+            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> ...';
+            btn.disabled = true;
+
+            try {
+                if(activeTab === 'login') {
+                    await signInWithEmailAndPassword(auth, email, password);
+                } else {
+                    await createUserWithEmailAndPassword(auth, email, password);
+                }
+            } catch(error) {
+                console.error(error);
+                let msg = "Auth Failed";
+                if(error.code === 'auth/invalid-credential') msg = getTrans('wrong_creds');
+                if(error.code === 'auth/email-already-in-use') msg = getTrans('already_reg');
+                showToast(msg, "red");
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            }
+        };
+
+        window.logoutUser = function() { 
+            localStorage.removeItem('ncg_balance'); 
+            signOut(auth).then(() => {
+                window.location.reload(); 
+            }); 
+        };
+    </script>
+
+    <style>
+        :root {
+            --gold: #D4AF37;
+            --glass-bg: rgba(255, 255, 255, 0.03);
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --bg-main: #050505;
+            --text-main: #ffffff;
+            --text-sub: #9ca3af;
+        }
+
+        body.light-mode {
+            --glass-bg: rgba(255, 255, 255, 0.85);
+            --bg-main: #f3f4f6;
+            --text-main: #111827;
+            --text-sub: #4b5563;
+            background-image: none;
+            background-color: var(--bg-main);
+        }
+
+        body { 
+            font-family: 'Outfit', sans-serif; 
+            background-color: var(--bg-main); 
+            background-image: radial-gradient(circle at 50% 0%, #1f1f1f 0%, #000000 80%);
+            color: var(--text-main); 
+            -webkit-user-select: none; user-select: none; 
+            padding-bottom: 90px; 
+            transition: background 0.3s, color 0.3s;
+            overflow-x: hidden;
+        }
+
+        @keyframes shine { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+        
+        .fire-title {
+            font-family: 'Cinzel Decorative', cursive;
+            font-size: 2.8rem; font-weight: 900; letter-spacing: 1px;
+            background: linear-gradient(-45deg, #FFD700, #FF8C00, #FF0000, #D4AF37, #FFD700);
+            background-size: 300% 300%; -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            animation: shine 4s ease infinite; filter: drop-shadow(0 2px 10px rgba(255, 69, 0, 0.5));
+        }
+
+        .ncx-glass {
+            background: var(--glass-bg); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border); box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.1); transition: 0.3s;
+        }
+
+        .grad-gold { background: linear-gradient(145deg, #D4AF37, #AA8526); color: black; }
+        .grad-green { background: linear-gradient(145deg, #059669, #047857); border-top: 1px solid rgba(52, 211, 153, 0.4); color: white; }
+        .grad-violet { background: linear-gradient(145deg, #7c3aed, #6d28d9); border-top: 1px solid rgba(167, 139, 250, 0.4); color: white; }
+        .grad-red { background: linear-gradient(145deg, #dc2626, #b91c1c); border-top: 1px solid rgba(248, 113, 113, 0.4); color: white; }
+        .grad-0 { background: linear-gradient(135deg, #dc2626 50%, #7c3aed 50%); }
+        .grad-5 { background: linear-gradient(135deg, #059669 50%, #7c3aed 50%); }
+
+        .modal { opacity: 0; visibility: hidden; transition: all 0.3s ease; pointer-events: none; }
+        .modal.active { opacity: 1; visibility: visible; pointer-events: auto; }
+        
+        /* Modal Entrance Animation */
+        .modal-content { transform: scale(0.8); opacity: 0; transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        .modal.active .modal-content { transform: scale(1); opacity: 1; }
+
+        .auth-tab { border-bottom: 2px solid transparent; color: #666; transition: all 0.3s; }
+        .auth-tab.active { border-bottom: 2px solid var(--gold); color: var(--gold); font-weight: bold; }
+
+        .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 50; background: rgba(0, 0, 0, 0.95); border-top: 1px solid rgba(255, 255, 255, 0.1); height: 70px; padding-bottom: 5px; }
+        .nav-item { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-grow: 1; height: 100%; color: #6b7280; transition: all 0.4s; }
+        .nav-item.active { transform: translateY(-25px); color: #000; background: linear-gradient(135deg, #D4AF37, #FDB931); width: 65px; height: 65px; border-radius: 50%; flex-grow: 0; margin: 0 15px; box-shadow: 0 5px 15px rgba(212, 175, 55, 0.6); border: 6px solid #000; }
+        body.light-mode .nav-item.active { border: 6px solid #f3f4f6; }
+        .nav-item.active span { font-weight: 800; font-size: 0.6rem; color: #000; }
+        
+        .hidden-view { display: none; }
+        .active-view { display: block; }
+        .lang-btn { border: 1px solid var(--glass-border); background: rgba(255,255,255,0.05); color: var(--text-sub); padding: 8px; border-radius: 10px; font-size: 0.8rem; font-weight: bold; }
+        .lang-btn.active { background: var(--gold); color: black; border-color: var(--gold); }
+        
+        .btn-premium:active { transform: scale(0.96); }
+        .pagination-btn { background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: var(--text-sub); padding: 4px 12px; border-radius: 8px; font-size: 0.7rem; font-weight: bold; }
+        .pagination-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+        .pagination-btn:not(:disabled):hover { background: var(--gold); color: black; }
+
+        @keyframes pulse-red {
+            0% { color: #ef4444; text-shadow: 0 0 0 rgba(239, 68, 68, 0); transform: scale(1); }
+            50% { color: #ff0000; text-shadow: 0 0 20px rgba(239, 68, 68, 0.8); transform: scale(1.2); }
+            100% { color: #ef4444; text-shadow: 0 0 0 rgba(239, 68, 68, 0); transform: scale(1); }
+        }
+        .timer-danger { animation: pulse-red 0.8s infinite; }
+
+        #timer-bar { background: linear-gradient(90deg, #D4AF37, #FDB931, #D4AF37); }
+        #timer-bar.danger { background: linear-gradient(90deg, #dc2626, #ef4444, #dc2626); box-shadow: 0 0 15px rgba(239, 68, 68, 0.6); }
+
+        /* --- NEW IMAGE POP ANIMATIONS --- */
+        @keyframes popIn {
+            0% { transform: scale(0) rotate(-30deg); opacity: 0; }
+            60% { transform: scale(1.2) rotate(10deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0deg); }
+        }
+        
+        .anim-pop { animation: popIn 0.8s cubic-bezier(0.68, -0.55, 0.27, 1.55) forwards; }
+    </style>
+</head>
+<body onclick="initAudioContext()">
+
+    <header class="fixed top-0 w-full z-30 ncx-glass border-b border-white/5">
+        <div class="max-w-md mx-auto px-4 py-3 flex justify-between items-center relative">
+            <button onclick="openRulesModal()" class="text-white/70 hover:text-[#D4AF37] transition transform active:scale-95 z-10">
+                <i class="fas fa-gavel text-xl"></i>
+            </button>
+            <h1 class="fire-title absolute left-1/2 transform -translate-x-1/2 pointer-events-none">NCG</h1>
+            <button onclick="toggleAudioState()" id="header-audio-btn" class="text-white/70 hover:text-[#D4AF37] transition transform active:scale-95 z-10">
+                <i id="header-audio-icon" class="fas fa-volume-high text-xl"></i>
+            </button>
+        </div>
+    </header>
+
+    <main class="container mx-auto max-w-md mt-[5.5rem] p-0"> 
+        
+        <div id="view-play" class="active-view px-4">
+            
+            <div class="relative rounded-3xl p-6 mb-6 overflow-hidden border border-[#D4AF37]/20 shadow-lg bg-[#101010] transition-colors duration-300" style="background-color: var(--glass-bg);">
+                <div class="absolute top-0 right-0 w-40 h-40 bg-[#D4AF37] opacity-[0.08] blur-[50px] rounded-full"></div>
+                <div class="relative z-10 flex flex-col items-center justify-center text-center mt-2">
+                    <span class="text-sub-dynamic text-[10px] font-bold uppercase tracking-[0.2em] mb-2" data-translate="avail_bal">Available Balance</span>
+                    <div class="flex items-center justify-center gap-3">
+                         <div class="flex items-start gap-1">
+                            <span class="text-xl font-bold text-[#D4AF37] mt-1">₹</span>
+                            <span id="balance-display" class="text-5xl font-extrabold text-dynamic tracking-tight drop-shadow-lg">---</span>
+                        </div>
+                        <button onclick="toggleBalance()" class="w-8 h-8 rounded-full bg-black/10 hover:bg-black/20 flex items-center justify-center transition border border-white/5">
+                            <i id="balance-eye-icon" class="fas fa-eye text-gray-400 text-sm"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-4 mt-8 relative z-10">
+                    <button onclick="handleDepositClick()" class="grad-gold py-3 rounded-2xl text-sm font-extrabold shadow-lg shadow-[#D4AF37]/10 flex items-center justify-center gap-2 transform active:scale-95 transition">
+                        <i class="fas fa-wallet"></i> <span data-translate="deposit">Deposit</span>
+                    </button>
+                    <button onclick="handleWithdrawClick()" class="bg-black/20 border border-white/10 text-dynamic py-3 rounded-2xl text-sm font-bold hover:bg-black/30 flex items-center justify-center gap-2 transform active:scale-95 transition">
+                        <i class="fas fa-building-columns"></i> <span data-translate="withdraw">Withdraw</span>
+                    </button>
+                </div>
+            </div>
+
+            <div id="timer-box" class="relative rounded-3xl p-6 mb-6 overflow-hidden border border-[#D4AF37]/20 shadow-lg bg-[#101010] transition-colors duration-300" style="background-color: var(--glass-bg);">
+                <div class="absolute top-0 left-0 w-40 h-40 bg-blue-500 opacity-[0.05] blur-[50px] rounded-full"></div>
+                
+                <div class="relative z-10 flex flex-col gap-4">
+                    <div class="flex justify-between items-end">
+                        <div class="flex flex-col">
+                            <div class="flex items-center gap-2 mb-1">
+                                <i class="fas fa-calendar-check text-[#D4AF37] text-xs"></i>
+                                <span class="text-[10px] font-bold text-gray-400 uppercase tracking-[0.2em]" data-translate="period_id">PERIOD</span>
+                            </div>
+                            <div class="text-2xl font-black text-white tracking-wider font-[Oswald] drop-shadow-md" style="font-family: 'Outfit', sans-serif;">
+                                <span class="text-gray-600 text-lg">#</span><span id="period-id">Loading...</span>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-col items-end">
+                            <div class="flex items-center gap-2 mb-1">
+                                <span class="text-[10px] font-bold text-gray-400 uppercase tracking-[0.2em] text-right" data-translate="countdown">TIME</span>
+                                <i class="fas fa-stopwatch text-[#D4AF37] text-xs"></i>
+                            </div>
+                            <div id="timer" class="text-4xl font-black text-[#D4AF37] font-mono leading-none drop-shadow-[0_0_10px_rgba(212,175,55,0.5)]">
+                                00:00
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="relative w-full h-3 bg-black/30 rounded-full overflow-hidden border border-white/10 shadow-inner">
+                        <div id="timer-bar" class="absolute top-0 left-0 h-full w-full rounded-full shadow-[0_0_15px_rgba(212,175,55,0.6)] transition-all duration-1000 linear">
+                            <div class="absolute top-0 right-0 h-full w-full bg-gradient-to-l from-white/40 to-transparent opacity-50"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-3 mb-6">
+                <button onclick="openBetModal('Green', 2)" class="flex-1 btn-premium grad-green py-5 rounded-2xl shadow-lg group"><i class="fas fa-leaf btn-icon-lg text-white group-hover:scale-110 transition"></i><div class="text-sm font-bold text-white" data-translate="join_green">Join Green</div><div class="text-[10px] text-green-200/70 font-mono mt-1">X2</div></button>
+                <button onclick="openBetModal('Violet', 9)" class="flex-1 btn-premium grad-violet py-5 rounded-2xl shadow-lg group"><i class="fas fa-diamond btn-icon-lg text-white group-hover:scale-110 transition"></i><div class="text-sm font-bold text-white" data-translate="join_violet">Join Violet</div><div class="text-[10px] text-purple-200/70 font-mono mt-1">X9</div></button>
+                <button onclick="openBetModal('Red', 2)" class="flex-1 btn-premium grad-red py-5 rounded-2xl shadow-lg group"><i class="fas fa-fire btn-icon-lg text-white group-hover:scale-110 transition"></i><div class="text-sm font-bold text-white" data-translate="join_red">Join Red</div><div class="text-[10px] text-red-200/70 font-mono mt-1">X2</div></button>
+            </div>
+            
+            <div class="ncx-glass p-5 rounded-3xl mb-6 relative border border-white/5">
+                <div id="number-grid" class="grid grid-cols-5 gap-3 pt-0"></div>
+            </div>
+            
+            <div class="flex gap-4 mb-8">
+                <button onclick="openBetModal('Big', 2)" class="flex-1 bg-gradient-to-r from-[#D4AF37] to-[#8a6e15] py-4 rounded-2xl font-bold text-lg shadow-lg shadow-yellow-900/30 flex flex-col items-center justify-center btn-premium text-black"><i class="fas fa-arrow-up-right-dots text-2xl mb-1"></i><span data-translate="big">Big</span></button>
+                <button onclick="openBetModal('Small', 2)" class="flex-1 bg-gradient-to-r from-[#3b82f6] to-[#1e40af] py-4 rounded-2xl font-bold text-lg shadow-lg shadow-blue-900/30 flex flex-col items-center justify-center btn-premium text-white"><i class="fas fa-arrow-down-short-wide text-2xl mb-1"></i><span data-translate="small">Small</span></button>
+            </div>
+
+            <div class="ncx-glass rounded-3xl overflow-hidden min-h-[400px] border border-white/5">
+                <div class="flex text-sm font-bold border-b border-white/5 bg-black/10">
+                    <button id="tab-record" onclick="switchInnerTab('record')" class="flex-1 py-4 border-b-2 border-[#D4AF37] text-[#D4AF37] transition-all tracking-wide"><i class="fas fa-list mr-1"></i> <span data-translate="records">Records</span></button>
+                    <button id="tab-mybets" onclick="switchInnerTab('mybets')" class="flex-1 py-4 border-b-2 border-transparent text-sub-dynamic transition-all tracking-wide"><i class="fas fa-user-clock mr-1"></i> <span data-translate="my_bets">My Bets</span></button>
+                </div>
+                
+                <div id="view-record" class="block p-2">
+                    <table class="w-full text-center text-sm border-collapse mb-2">
+                        <thead class="text-sub-dynamic text-[10px] uppercase tracking-wider">
+                            <tr>
+                                <th class="p-3" data-translate="period">Period</th>
+                                <th class="p-3" data-translate="num">Num</th>
+                                <th class="p-3" data-translate="size">Size</th>
+                                <th class="p-3" data-translate="res">Res</th>
+                            </tr>
+                        </thead>
+                        <tbody id="history-body" class="text-dynamic font-mono"></tbody>
+                    </table>
+                    <div class="flex justify-center gap-4 p-2 border-t border-white/5">
+                        <button onclick="changeHistoryPage(-1)" class="pagination-btn" id="hist-prev" data-translate="prev">Prev</button>
+                        <button onclick="changeHistoryPage(1)" class="pagination-btn" id="hist-next" data-translate="next">Next</button>
+                    </div>
+                </div>
+
+                <div id="view-mybets" class="hidden p-2">
+                    <table class="w-full text-center text-sm">
+                        <thead class="text-sub-dynamic text-[10px] uppercase tracking-wider">
+                            <tr>
+                                <th class="p-3" data-translate="period">Period</th>
+                                <th class="p-3" data-translate="bet">Bet</th>
+                                <th class="p-3" data-translate="amount">Amt</th>
+                                <th class="p-3" data-translate="result">Result</th>
+                            </tr>
+                        </thead>
+                        <tbody id="mybets-body" class="text-dynamic font-mono"></tbody>
+                    </table>
+                    <div id="no-bets-msg" class="p-12 text-center text-gray-500 text-xs hidden flex flex-col items-center">
+                        <i class="fas fa-folder-open text-4xl mb-3 opacity-20"></i><span data-translate="no_data">No Data Found</span>
+                    </div>
+                     <div class="flex justify-center gap-4 p-2 border-t border-white/5 mt-2">
+                        <button onclick="changeMyBetsPage(-1)" class="pagination-btn" id="bets-prev" data-translate="prev">Prev</button>
+                        <button onclick="changeMyBetsPage(1)" class="pagination-btn" id="bets-next" data-translate="next">Next</button>
+                    </div>
+                </div>
+            </div>
+            
+            <a href="https://t.me/NCGamesChannel" target="_blank" class="fixed bottom-24 right-4 z-40 w-14 h-14 bg-[#2AABEE] rounded-full flex items-center justify-center shadow-[0_0_20px_rgba(42,171,238,0.6)] active:scale-90 transition-transform animate-bounce">
+                <i class="fab fa-telegram-plane text-white text-3xl"></i>
+            </a>
+
+        </div> 
+
+        <div id="view-share" class="hidden-view px-4 py-6 text-center">
+            <div class="ncx-glass p-6 rounded-3xl mb-6 border border-[#D4AF37]/20 relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-full h-full bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10"></div>
+                <i class="fas fa-gift text-[#D4AF37] text-5xl mb-2 drop-shadow-lg animation-float-y"></i>
+                <h2 class="text-2xl font-bold text-dynamic" data-translate="share_earn">Share & Earn</h2>
+                <p class="text-sub-dynamic text-sm mb-4" data-translate="share_desc">Invite friends and earn commissions!</p>
+                
+                <div class="bg-black/40 border border-white/10 p-3 rounded-xl flex justify-between items-center mb-4 backdrop-blur-sm">
+                    <span id="ref-link-text" class="text-dynamic font-mono text-xs truncate mr-2">https://ncg.game/r/guest</span>
+                    <button onclick="copyRefLink()" class="bg-[#D4AF37] text-black px-4 py-2 rounded-lg text-xs font-bold hover:bg-[#FDB931] active:scale-95 transition shadow-lg">
+                        <i class="fas fa-copy mr-1"></i> <span data-translate="copy">Copy</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-4 mb-6">
+                <div class="ncx-glass p-4 rounded-2xl border border-[#D4AF37]/10 flex items-center gap-4 text-left transform hover:scale-[1.02] transition duration-300">
+                    <div class="w-12 h-12 rounded-full bg-[#D4AF37]/10 flex items-center justify-center border border-[#D4AF37]/30">
+                        <i class="fas fa-sack-dollar text-[#D4AF37] text-xl"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-dynamic font-bold text-sm" data-translate="high_comm">High Commission</h3>
+                        <p class="text-xs text-sub-dynamic" data-translate="comm_desc">Earn 2% lifetime on level 1 bets.</p>
+                    </div>
+                </div>
+
+                <div class="ncx-glass p-4 rounded-2xl border border-purple-500/20 flex items-center gap-4 text-left transform hover:scale-[1.02] transition duration-300">
+                    <div class="w-12 h-12 rounded-full bg-purple-500/10 flex items-center justify-center border border-purple-500/30">
+                        <i class="fas fa-trophy text-purple-400 text-xl"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-dynamic font-bold text-sm" data-translate="daily_bonus">Daily Bonus</h3>
+                        <p class="text-xs text-sub-dynamic" data-translate="bonus_desc">Get rewards based on team activity.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="view-profile" class="hidden-view px-4 py-8">
+            <div class="ncx-glass p-6 rounded-3xl">
+                <div class="flex justify-between items-center mb-6 border-b border-white/10 pb-4">
+                    <div class="flex items-center gap-3">
+                        <i id="profile-avatar-icon" class="fas fa-shield-halved text-4xl text-[#D4AF37]"></i>
+                        <div>
+                            <div class="text-dynamic font-bold text-lg"><span id="profile-username">Gamer</span> <span id="profile-user-id" class="font-mono text-sm text-gray-400">...</span></div>
+                            <div class="text-xs text-sub-dynamic" data-translate="player">Player</div>
+                        </div>
+                    </div>
+                    <button onclick="window.isLoggedIn ? openEditProfileModal() : openAuthModal()" class="text-xs font-bold text-[#D4AF37] border border-[#D4AF37] px-3 py-1.5 rounded-full hover:bg-[#D4AF37] hover:text-black transition"><i class="fas fa-pen mr-1"></i> <span data-translate="edit">Edit</span></button>
+                </div>
+                
+                <div class="mb-6">
+                    <label class="text-[10px] text-sub-dynamic uppercase font-bold tracking-widest mb-2 block" data-translate="language">Language</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button onclick="setLanguage('en')" class="lang-btn active" id="lang-en">English</button>
+                        <button onclick="setLanguage('hi')" class="lang-btn" id="lang-hi">हिंदी</button>
+                        <button onclick="setLanguage('mr')" class="lang-btn" id="lang-mr">मराठी</button>
+                    </div>
+                </div>
+                <div class="flex gap-3 mb-6">
+                    <button onclick="toggleTheme()" class="w-full py-3 rounded-xl border border-white/10 bg-black/10 flex items-center justify-center gap-2 hover:bg-black/20 transition text-dynamic"><i id="theme-icon" class="fas fa-moon"></i><span id="theme-text" class="text-xs font-bold">Dark</span></button>
+                </div>
+                
+                <button onclick="window.open('https://t.me/NCGamesSupport', '_blank')" class="w-full bg-[#2AABEE] hover:bg-[#239add] py-3 rounded-xl font-bold mt-2 transition transform active:scale-95 shadow-lg shadow-blue-900/30 text-white mb-3 flex items-center justify-center gap-2">
+                    <i class="fas fa-headset"></i> <span data-translate="contact_support">Contact Support</span>
+                </button>
+
+                <button onclick="window.isLoggedIn ? logoutUser() : openAuthModal()" class="w-full bg-red-600 hover:bg-red-700 py-3 rounded-xl font-bold transition transform active:scale-95 shadow-lg shadow-red-900/30 text-white"><i class="fas fa-right-from-bracket mr-2"></i> <span data-translate="logout">Logout</span></button>
+            </div>
+        </div>
+
+    </main>
+
+    <div class="bottom-nav flex justify-around items-center max-w-md mx-auto">
+        <button class="nav-item" onclick="switchMainTab('share')" id="nav-share"><i class="fas fa-share-alt"></i><span class="text-xs font-semibold" data-translate="share">Share</span></button>
+        <button class="nav-item active" onclick="switchMainTab('play')" id="nav-play"><i class="fas fa-gamepad"></i><span class="text-xs font-semibold" data-translate="play">Play</span></button>
+        <button class="nav-item" onclick="switchMainTab('profile')" id="nav-profile"><i class="fas fa-user-circle"></i><span class="text-xs font-semibold" data-translate="profile">Profile</span></button>
+    </div>
+
+    <div id="auth-modal" class="modal fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
+        <div class="modal-content bg-[#121212] w-full max-w-sm rounded-2xl p-8 text-center border border-[#D4AF37]/30">
+            <div class="w-16 h-16 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-6 border border-[#D4AF37]/30">
+                <i class="fas fa-lock text-[#D4AF37] text-3xl"></i>
+            </div>
+            <h3 class="text-2xl font-bold text-white mb-2" data-translate="play_earn">Play to Earn</h3>
+            <p class="text-gray-400 text-sm mb-8" data-translate="login_desc">Sign Up or Login to place bets and unlock all features.</p>
+            <button onclick="openLoginSignupModal()" class="w-full grad-gold py-3.5 rounded-xl text-black font-bold mb-3 shadow-lg shadow-[#D4AF37]/20 transform active:scale-95 transition" data-translate="login_signup">Login / Sign Up</button>
+            <button onclick="closeModal('auth-modal')" class="w-full text-gray-500 text-sm font-bold" data-translate="cancel">Cancel</button>
+        </div>
+    </div>
+
+    <div id="login-signup-modal" class="modal fixed inset-0 z-50 flex items-center justify-center bg-black/95 backdrop-blur-xl p-4">
+        <div class="modal-content bg-[#181818] w-full max-w-sm rounded-3xl p-0 border border-[#D4AF37]/40 overflow-hidden shadow-2xl">
+            <div class="flex bg-black/40 border-b border-[#D4AF37]/20">
+                <button onclick="switchAuthTab('login')" class="auth-tab active flex-1 py-4 text-sm tracking-widest uppercase" data-tab="login" data-translate="login">Login</button>
+                <button onclick="switchAuthTab('register')" class="auth-tab flex-1 py-4 text-sm tracking-widest uppercase" data-tab="register" data-translate="register">Register</button>
+            </div>
+            <div class="p-8">
+                <div class="text-center mb-6">
+                    <h3 id="auth-title" class="text-2xl font-bold text-white mb-1">Welcome Back</h3>
+                    <p id="auth-subtitle" class="text-gray-500 text-xs">Enter your details to continue</p>
+                </div>
+                <div class="space-y-4">
+                    <div class="relative group">
+                        <div class="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-[#D4AF37] transition"><i class="fas fa-mobile-alt"></i></div>
+                        <input type="number" id="auth-mobile-input" placeholder="Mobile Number" maxlength="10" class="w-full bg-black/50 border border-gray-700 rounded-xl py-4 pl-12 pr-4 text-white outline-none focus:border-[#D4AF37] transition">
+                    </div>
+                    <div class="relative group">
+                        <div class="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-[#D4AF37] transition"><i class="fas fa-key"></i></div>
+                        <input type="password" id="auth-password-input" placeholder="Password (Min 6 chars)" class="w-full bg-black/50 border border-gray-700 rounded-xl py-4 pl-12 pr-4 text-white outline-none focus:border-[#D4AF37] transition">
+                    </div>
+                </div>
+                <button id="auth-action-btn" onclick="handleAuthAction()" class="w-full grad-gold py-4 rounded-xl text-black font-extrabold mt-8 shadow-[0_5px_20px_rgba(212,175,55,0.2)] active:scale-95 transition flex items-center justify-center gap-2">LOGIN NOW <i class="fas fa-arrow-right"></i></button>
+                <button onclick="closeModal('login-signup-modal')" class="w-full mt-4 text-gray-600 text-xs font-bold hover:text-gray-400" data-translate="close">CLOSE</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="bet-modal" class="modal fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm">
+        <div class="modal-content bg-[#151515] w-full max-w-md rounded-t-[2.5rem] sm:rounded-[2rem] p-8 shadow-[0_-20px_50px_rgba(0,0,0,0.8)] border-t border-white/10 relative overflow-hidden">
+            <div class="absolute top-0 left-1/2 -translate-x-1/2 w-32 h-1 bg-[#D4AF37] rounded-full mt-3 opacity-50"></div>
+            <div class="absolute -top-20 -right-20 w-60 h-60 bg-[#D4AF37]/10 rounded-full blur-3xl pointer-events-none"></div>
+            <div class="flex justify-between items-center mb-8 mt-4">
+                <h2 class="text-2xl font-extrabold text-white flex items-center gap-3">
+                    <span data-translate="join">Join</span> 
+                    <span id="selected-bet-display" class="text-[#D4AF37] drop-shadow-md"></span>
+                </h2>
+                <div class="text-xs text-[#D4AF37] font-extrabold bg-[#D4AF37]/10 border border-[#D4AF37]/30 px-4 py-2 rounded-full">
+                    Bal: ₹<span id="modal-bal">250</span>
+                </div>
+            </div>
+            <div class="mb-8">
+                <label class="text-[10px] text-gray-400 uppercase font-bold tracking-widest ml-1 mb-2 block" data-translate="contract_money">Contract Money</label>
+                <div class="flex items-center bg-black rounded-2xl border border-gray-800 px-5 py-2 focus-within:border-[#D4AF37] focus-within:shadow-[0_0_15px_rgba(212,175,55,0.3)] transition-all duration-300">
+                    <span class="text-[#D4AF37] font-bold mr-3 text-2xl">₹</span>
+                    <input type="number" id="bet-amount" class="w-full bg-transparent py-2 text-white font-extrabold focus:outline-none text-3xl" value="10">
+                </div>
+                <div class="flex gap-3 mt-5">
+                    <button onclick="setAmt(10)" class="flex-1 bg-[#222] hover:bg-[#333] py-4 rounded-2xl text-xs font-bold transition-all active:scale-95 border border-white/5 text-white">₹10</button>
+                    <button onclick="setAmt(100)" class="flex-1 bg-[#222] hover:bg-[#333] py-4 rounded-2xl text-xs font-bold transition-all active:scale-95 border border-white/5 text-white">₹100</button>
+                    <button onclick="changeAmt(2)" class="flex-1 bg-green-600/20 hover:bg-green-600/30 text-green-400 border border-green-500/30 py-4 rounded-2xl text-xs font-bold transition-all active:scale-95">2X</button>
+                </div>
+            </div>
+            <div class="flex gap-4">
+                <button onclick="closeModal('bet-modal')" class="flex-1 py-4 rounded-2xl text-gray-400 font-bold hover:bg-white/5 transition" data-translate="cancel">Cancel</button>
+                <button onclick="confirmBet()" class="flex-1 grad-gold text-black py-4 rounded-2xl font-extrabold shadow-[0_5px_30px_rgba(212,175,55,0.3)] active:scale-90 transition-transform duration-200" data-translate="confirm">
+                    CONFIRM
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="result-modal" class="modal fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-xl">
+        <div class="modal-content bg-gradient-to-b from-[#151515] to-black w-[85%] max-w-sm rounded-[2.5rem] p-8 text-center shadow-2xl border border-white/5 relative overflow-hidden">
+            
+            <div id="result-icon-container" class="mb-4 relative h-40 flex items-center justify-center z-10"></div>
+
+            <h2 id="result-status" class="text-4xl font-black mb-2 tracking-tighter uppercase drop-shadow-lg z-10 relative" style="font-family: 'Oswald', sans-serif;"></h2>
+            <p id="result-msg" class="text-2xl font-bold mb-8 font-mono z-10 relative text-gray-300"></p>
+
+            <div class="bg-white/5 rounded-3xl p-5 mb-6 backdrop-blur-md flex justify-around items-center z-10 relative shadow-inner border border-white/5">
+                <div class="text-center">
+                    <div class="text-[10px] text-gray-500 uppercase tracking-widest" data-translate="num">Number</div>
+                    <div id="res-num" class="text-4xl font-black text-white mt-1"></div>
+                </div>
+                <div class="w-px h-12 bg-white/10"></div>
+                <div class="text-center">
+                    <div class="text-[10px] text-gray-500 uppercase tracking-widest" data-translate="size">Size</div>
+                    <div id="res-size" class="text-xl font-bold text-white mt-1"></div>
+                </div>
+            </div>
+
+            <button onclick="closeModal('result-modal')" class="w-full bg-[#222] border border-white/10 text-white font-extrabold py-4 rounded-2xl hover:bg-white hover:text-black transition z-10 relative" data-translate="close">CLOSE</button>
+        </div>
+    </div>
+    
+    <div id="edit-profile-modal" class="modal fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
+        <div class="modal-content bg-[#121212] w-full max-w-sm rounded-2xl p-6 border border-[#D4AF37]/30">
+            <h3 class="text-xl font-bold text-white mb-6 border-b border-white/10 pb-3 flex items-center gap-2"><i class="fas fa-pen-to-square text-[#D4AF37]"></i> <span data-translate="edit_profile">Edit Profile</span></h3>
+            <div class="mb-6">
+                <label class="text-[10px] text-gray-500 uppercase font-bold tracking-widest block mb-2" data-translate="username">Username</label>
+                <input type="text" id="edit-username-input" maxlength="15" placeholder="Enter new username" class="w-full bg-black border border-gray-700 rounded-xl p-4 text-white outline-none focus:border-[#D4AF37]">
+            </div>
+            <button onclick="saveProfileChanges()" class="w-full grad-gold py-3 rounded-xl text-black font-bold text-lg transform active:scale-95 transition" data-translate="save_changes">Save Changes</button>
+            <button onclick="closeModal('edit-profile-modal')" class="w-full mt-3 text-gray-500 text-sm" data-translate="cancel">Cancel</button>
+        </div>
+    </div>
+
+    <div id="deposit-modal" class="modal fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
+        <div class="modal-content bg-[#121212] w-full max-w-sm rounded-2xl p-6 border border-[#D4AF37]/30">
+            <h3 class="text-lg font-bold text-white mb-4 flex items-center gap-2"><i class="fas fa-wallet text-[#D4AF37]"></i> <span data-translate="add_funds">Add Funds</span></h3>
+            <div class="bg-white p-3 rounded-xl flex flex-col items-center mb-4 shadow-md">
+                <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=upi://pay?pa=ncgames@upi&pn=NCGames" class="w-28 mb-2">
+                <p class="text-[10px] text-black font-semibold uppercase tracking-wider">UPI ID: imnecxy@ibl</p>
+            </div>
+            <div class="grid grid-cols-4 gap-2 mb-4">
+                <button onclick="selectDepAmt(100)" class="bg-[#222] border border-white/10 rounded-lg py-2 text-xs font-bold text-white hover:bg-[#D4AF37] hover:text-black transition">100</button>
+                <button onclick="selectDepAmt(300)" class="bg-[#222] border border-white/10 rounded-lg py-2 text-xs font-bold text-white hover:bg-[#D4AF37] hover:text-black transition">300</button>
+                <button onclick="selectDepAmt(500)" class="bg-[#222] border border-white/10 rounded-lg py-2 text-xs font-bold text-white hover:bg-[#D4AF37] hover:text-black transition">500</button>
+                <button onclick="selectDepAmt(1000)" class="bg-[#222] border border-white/10 rounded-lg py-2 text-xs font-bold text-white hover:bg-[#D4AF37] hover:text-black transition">1000</button>
+            </div>
+            <div class="flex items-center bg-black rounded-xl border border-gray-700 px-4 py-3 mb-4 focus-within:border-[#D4AF37] transition">
+                <span class="text-[#D4AF37] font-bold mr-2 text-lg">₹</span>
+                <input type="number" id="deposit-amount-input" class="w-full bg-transparent text-white font-bold outline-none text-lg" value="100" placeholder="Enter Amount">
+            </div>
+            <button onclick="redirectToPayment()" class="w-full bg-green-600 hover:bg-green-700 py-3.5 rounded-xl text-white font-bold mb-6 shadow-lg shadow-green-900/30 flex items-center justify-center gap-2 transform active:scale-95 transition">
+                <i class="fas fa-mobile-screen"></i> <span data-translate="pay_now">Pay Now (UPI App)</span>
+            </button>
+            <div class="border-t border-white/10 pt-4">
+                <p class="text-[10px] text-gray-400 mb-2 uppercase font-bold tracking-wide" data-translate="verif_step">Verification Step</p>
+                <label class="text-[10px] text-gray-500 block mb-2" data-translate="enter_utr">Enter 12-digit UTR after payment</label>
+                <input type="number" id="utr-input" placeholder="e.g. 123456789012" class="w-full bg-black border border-gray-700 rounded-xl p-3 mb-3 text-white text-sm focus:border-[#D4AF37] outline-none">
+                <button onclick="submitDeposit()" class="w-full grad-gold py-3 rounded-xl text-black font-bold text-sm" data-translate="submit">Submit Request</button>
+                <button onclick="closeModal('deposit-modal')" class="w-full mt-3 text-gray-500 text-xs font-bold" data-translate="cancel">CANCEL</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="rules-modal" class="modal fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
+        <div class="modal-content bg-[#121212] w-full max-w-sm rounded-2xl p-6 border border-[#D4AF37]/30">
+            <h3 class="text-xl font-bold text-white mb-4 flex items-center gap-2"><i class="fas fa-scroll text-[#D4AF37]"></i> <span data-translate="game_rules">Game Rules</span></h3>
+            <div class="space-y-3">
+                <div class="bg-black/30 border border-white/5 p-3 rounded-xl flex justify-between items-center">
+                    <span class="text-sm text-gray-300">Green / Red</span>
+                    <span class="text-[#D4AF37] font-bold">2X Winning</span>
+                </div>
+                <div class="bg-black/30 border border-white/5 p-3 rounded-xl flex justify-between items-center">
+                    <span class="text-sm text-gray-300">Big / Small</span>
+                    <span class="text-[#D4AF37] font-bold">2X Winning</span>
+                </div>
+                <div class="bg-black/30 border border-white/5 p-3 rounded-xl flex justify-between items-center">
+                    <span class="text-sm text-gray-300">Number 1,2,3,4,6,7,8,9/violet</span>
+                    <span class="text-[#D4AF37] font-bold">9X Winning</span>
+                </div>
+                <div class="bg-purple-900/20 border border-purple-500/30 p-3 rounded-xl flex justify-between items-center">
+                    <span class="text-sm text-gray-300">Violet / Number 0, 5</span>
+                    <span class="text-[#D4AF37] font-bold text-lg">90X Winning</span>
+                </div>
+            </div>
+            <button onclick="closeModal('rules-modal')" class="w-full mt-6 grad-gold py-3 rounded-xl text-black font-bold shadow-lg" data-translate="close_rules">Close Rules</button>
+        </div>
+    </div>
+
+    <div id="withdraw-modal" class="modal fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
+        <div class="modal-content bg-[#121212] w-full max-w-sm rounded-2xl p-6 border border-[#D4AF37]/30">
+            <h3 class="text-lg font-bold text-white mb-4 flex items-center justify-between">
+                <div class="flex items-center gap-2"><i class="fas fa-money-bill-transfer text-[#D4AF37]"></i> <span data-translate="withdraw">Withdraw</span></div>
+                <div class="text-xs text-[#D4AF37] font-bold border border-[#D4AF37]/30 px-3 py-1 rounded-full">Bal: ₹<span id="wd-balance-display">250.00</span></div>
+            </h3>
+            <div class="flex text-sm font-bold border-b border-white/5 bg-black/10 rounded-t-xl mb-4">
+                <button id="wd-tab-upi" onclick="switchWithdrawTab('upi')" class="flex-1 py-3 rounded-tl-xl border-b-2 border-[#D4AF37] text-[#D4AF37] transition-all tracking-wide"><i class="fas fa-wallet mr-1"></i> UPI</button>
+                <button id="wd-tab-bank" onclick="switchWithdrawTab('bank')" class="flex-1 py-3 rounded-tr-xl border-b-2 border-transparent text-gray-500 transition-all tracking-wide"><i class="fas fa-building-columns mr-1"></i> Bank</button>
+            </div>
+            <div id="wd-view-upi" class="block space-y-4">
+                <input type="text" id="wd-upi-id" placeholder="Enter UPI ID (e.g. user@bank)" class="w-full bg-black border border-gray-700 rounded-xl p-4 text-white outline-none focus:border-[#D4AF37]">
+            </div>
+            <div id="wd-view-bank" class="hidden space-y-4">
+                <input type="text" id="wd-bank-name" placeholder="Account Holder Name" class="w-full bg-black border border-gray-700 rounded-xl p-4 text-white outline-none focus:border-[#D4AF37]">
+                <input type="number" id="wd-bank-acc" placeholder="Bank Account Number" class="w-full bg-black border border-gray-700 rounded-xl p-4 text-white outline-none focus:border-[#D4AF37]">
+                <input type="text" id="wd-bank-ifsc" placeholder="IFSC Code" class="w-full bg-black border border-gray-700 rounded-xl p-4 text-white outline-none focus:border-[#D4AF37]">
+            </div>
+            <input type="number" id="wd-amount" placeholder="Amount (Min ₹500)" class="w-full bg-black border border-gray-700 rounded-xl p-4 mt-4 mb-4 text-white outline-none focus:border-[#D4AF37]">
+            <button onclick="submitWithdraw()" class="w-full grad-gold py-3 rounded-xl text-black font-bold" data-translate="submit">Submit Request</button>
+            <button onclick="closeModal('withdraw-modal')" class="w-full mt-3 text-gray-500 text-sm" data-translate="cancel">Cancel</button>
+        </div>
+    </div>
+
+    <div id="withdraw-lock-modal" class="modal fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
+        <div class="modal-content bg-[#121212] w-full max-w-sm rounded-2xl p-8 border border-red-500/30 text-center">
+            <div class="w-20 h-20 rounded-full bg-red-500/10 flex items-center justify-center mx-auto mb-6 border border-red-500/30">
+                <i class="fas fa-lock text-red-500 text-4xl"></i>
+            </div>
+            <h3 class="text-2xl font-bold text-white mb-2" data-translate="wd_locked">Withdrawal Locked</h3>
+            <p class="text-gray-400 text-sm mb-8" data-translate="wd_locked_msg">You must deposit at least <span class="text-[#D4AF37] font-bold">₹100</span> to activate withdrawals.</p>
+            <button onclick="openDepositFromLock()" class="w-full grad-gold py-3.5 rounded-xl text-black font-bold mb-3 shadow-lg shadow-[#D4AF37]/20 transform active:scale-95 transition">
+                <i class="fas fa-wallet mr-2"></i> <span data-translate="deposit_now">Deposit Now</span>
+            </button>
+            <button onclick="closeModal('withdraw-lock-modal')" class="w-full text-gray-500 text-sm font-bold" data-translate="cancel">Cancel</button>
+        </div>
+    </div>
+
+    <div id="toast" class="fixed top-20 left-1/2 transform -translate-x-1/2 bg-[#121212] border border-[#D4AF37] text-white px-6 py-3 rounded-full shadow-2xl z-[60] opacity-0 transition-opacity pointer-events-none text-sm font-bold flex items-center gap-3 whitespace-nowrap"></div>
+
+    <script>
+        // --- TRANSLATIONS ---
+        const translations = {
+            en: {
+                avail_bal: "Available Balance", deposit: "Deposit", withdraw: "Withdraw", period_id: "Period ID", countdown: "Count Down",
+                join_green: "Join Green", join_violet: "Join Violet", join_red: "Join Red", big: "Big", small: "Small",
+                records: "Records", my_bets: "My Bets", period: "Period", num: "Num", size: "Size", res: "Res",
+                bet: "Bet", amount: "Amt", result: "Result", no_data: "No Data Found", share_earn: "Share & Earn",
+                share_desc: "Invite friends and earn commissions!", copy: "Copy", high_comm: "High Commission",
+                comm_desc: "Earn 2% lifetime on level 1 bets.", daily_bonus: "Daily Bonus", bonus_desc: "Get rewards based on team activity.",
+                player: "Player", edit: "Edit", language: "Language", logout: "Logout", share: "Share", play: "Play", profile: "Profile",
+                play_earn: "Play to Earn", login_desc: "Sign Up or Login to place bets.", login_signup: "Login / Sign Up", cancel: "Cancel",
+                login: "Login", register: "Register", close: "Close", join: "Join", contract_money: "Contract Money", confirm: "Confirm",
+                close: "Close", edit_profile: "Edit Profile", username: "Username", save_changes: "Save Changes",
+                add_funds: "Add Funds", pay_now: "Pay Now (UPI App)", verif_step: "Verification Step", enter_utr: "Enter 12-digit UTR after payment",
+                submit: "Submit Request", game_rules: "Game Rules", close_rules: "Close Rules", wd_locked: "Withdrawal Locked",
+                wd_locked_msg: "Deposit ₹100 to unlock.", deposit_now: "Deposit Now", prev: "Prev", next: "Next",
+                contact_support: "Contact Support",
+                // Messages
+                login_success: "Login Successful!", invalid_mobile: "Invalid Mobile Number", pass_short: "Password too short",
+                wrong_creds: "Wrong credentials", already_reg: "Already Registered", logged_out: "Logged Out",
+                lang_changed: "Language Changed", name_short: "Name too short", bet_placed: "Bet Placed!", 
+                insufficient: "Insufficient Balance", wait_round: "Wait for next round", min_dep: "Min deposit ₹100",
+                invalid_utr: "Invalid UTR", added: "Funds Added!", min_wd: "Min withdraw ₹500", wd_pending: "Withdrawal Pending...",
+                you_won: "YOU WON", you_lost: "YOU LOST", try_again: "Try Again", pending: "Pending", win: "Win", loss: "Loss"
+            },
+            hi: {
+                avail_bal: "उपलब्ध शेष", deposit: "जमा करें", withdraw: "निकासी", period_id: "अवधि आईडी", countdown: "उल्टी गिनती",
+                join_green: "हरा चुनें", join_violet: "बैंगनी चुनें", join_red: "लाल चुनें", big: "बड़ा", small: "छोटा",
+                records: "रिकॉर्ड्स", my_bets: "मेरी शर्तें", period: "अवधि", num: "संख्या", size: "आकार", res: "परिणाम",
+                bet: "शर्त", amount: "राशि", result: "परिणाम", no_data: "कोई डेटा नहीं", share_earn: "शेयर करें और कमाएं",
+                share_desc: "दोस्तों को आमंत्रित करें और कमीशन कमाएं!", copy: "कॉपी", high_comm: "उच्च कमीशन",
+                comm_desc: "लेवल 1 के दांव पर 2% कमाएं।", daily_bonus: "दैनिक बोनस", bonus_desc: "टीम गतिविधि पर पुरस्कार प्राप्त करें।",
+                player: "खिलाड़ी", edit: "संपादित करें", language: "भाषा", logout: "लॉग आउट", share: "साझा", play: "खेलें", profile: "प्रोफ़ाइल",
+                play_earn: "खेलें और कमाएं", login_desc: "दांव लगाने के लिए लॉगिन करें।", login_signup: "लॉगिन / साइन अप", cancel: "रद्द करें",
+                login: "लॉगिन", register: "रजिस्टर", close: "बंद करें", join: "जुड़ें", contract_money: "अनुबंध राशि", confirm: "पुष्टि करें",
+                close: "बंद करें", edit_profile: "प्रोफ़ाइल संपादित करें", username: "उपयोगकर्ता नाम", save_changes: "बदलाव सहेजें",
+                add_funds: "फंड जोड़ें", pay_now: "भुगतान करें (UPI)", verif_step: "सत्यापन चरण", enter_utr: "भुगतान के बाद 12-अंक UTR दर्ज करें",
+                submit: "अनुरोध जमा करें", game_rules: "खेल नियम", close_rules: "नियम बंद करें", wd_locked: "निकासी लॉक है",
+                wd_locked_msg: "अनलॉक करने के लिए ₹100 जमा करें।", deposit_now: "अभी जमा करें", prev: "पिछला", next: "अगला",
+                contact_support: "समर्थन से संपर्क करें",
+                // Messages
+                login_success: "लॉगिन सफल!", invalid_mobile: "अमान्य मोबाइल नंबर", pass_short: "पासवर्ड बहुत छोटा है",
+                wrong_creds: "गलत क्रेडेंशियल्स", already_reg: "पहले से पंजीकृत", logged_out: "लॉग आउट किया गया",
+                lang_changed: "भाषा बदल गई", name_short: "नाम बहुत छोटा है", bet_placed: "दांव लगाया गया!", 
+                insufficient: "अपर्याप्त शेष राशि", wait_round: "अगले दौर का इंतजार करें", min_dep: "न्यूनतम जमा ₹100",
+                invalid_utr: "अमान्य UTR", added: "फंड जोड़ा गया!", min_wd: "न्यूनतम निकासी ₹500", wd_pending: "निकासी लंबित...",
+                you_won: "आप जीत गए", you_lost: "आप हार गए", try_again: "पुनः प्रयास करें", pending: "लंबित", win: "जीत", loss: "हार"
+            },
+            mr: {
+                avail_bal: "शिल्लक रक्कम", deposit: "जमा करा", withdraw: "पैसे काढा", period_id: "कालावधी आयडी", countdown: "काउंटडाउन",
+                join_green: "हिरवा निवडा", join_violet: "जांभळा निवडा", join_red: "लाल निवडा", big: "मोठा", small: "लहान",
+                records: "रेकॉर्ड", my_bets: "माझे बेट्स", period: "कालावधी", num: "अंक", size: "आकार", res: "निकाल",
+                bet: "बेट", amount: "रक्कम", result: "निकाल", no_data: "माहिती उपलब्ध नाही", share_earn: "शेअर आणि कमवा",
+                share_desc: "मित्रांना आमंत्रित करा आणि कमवा!", copy: "कॉपी", high_comm: "उच्च कमिशन",
+                comm_desc: "लेव्हल 1 वर 2% कमवा.", daily_bonus: "दैनिक बोनस", bonus_desc: "टीम अ‍ॅक्टिव्हिटीवर बक्षिसे.",
+                player: "खेळाडू", edit: "संपादित करा", language: "भाषा", logout: "बाहेर पडा", share: "शेअर", play: "खेळा", profile: "प्रोफाइल",
+                play_earn: "खेळा आणि कमवा", login_desc: "बेट लावण्यासाठी लॉगिन करा.", login_signup: "लॉगिन / साइन अप", cancel: "रद्द करा",
+                login: "लॉगिन", register: "नोंदणी", close: "बंद करा", join: "सामील व्हा", contract_money: "कराराची रक्कम", confirm: "पुष्टी करा",
+                close: "बंद करा", edit_profile: "प्रोफाइल संपादित करा", username: "वापरकर्ता नाव", save_changes: "बदल जतन करा",
+                add_funds: "पैसे जोडा", pay_now: "पे करा (UPI)", verif_step: "पडताळणी पायरी", enter_utr: "पेमेंटनंतर 12-अंकी UTR टाका",
+                submit: "विनंती सादर करा", game_rules: "खेळाचे नियम", close_rules: "नियम बंद करा", wd_locked: "विथड्रॉल लॉक आहे",
+                wd_locked_msg: "अनलॉक करण्यासाठी ₹100 जमा करा.", deposit_now: "आता जमा करा", prev: "मागे", next: "पुढील",
+                contact_support: "सपोर्टशी संपर्क साधा",
+                // Messages
+                login_success: "लॉगिन यशस्वी!", invalid_mobile: "अवैध मोबाइल क्रमांक", pass_short: "पासवर्ड खूप लहान आहे",
+                wrong_creds: "चुकीची माहिती", already_reg: "आधीच नोंदणीकृत", logged_out: "बाहेर पडले",
+                lang_changed: "भाषा बदलली", name_short: "नाव खूप लहान आहे", bet_placed: "बेट लावले!", 
+                insufficient: "पुरेशी शिल्लक नाही", wait_round: "पुढील फेरीची प्रतीक्षा करा", min_dep: "किमान जमा ₹100",
+                invalid_utr: "अवैध UTR", added: "रक्कम जोडली!", min_wd: "किमान विथड्रॉल ₹500", wd_pending: "विथड्रॉल प्रलंबित...",
+                you_won: "तुम्ही जिंकलात", you_lost: "तुम्ही हरलात", try_again: "पुन्हा प्रयत्न करा", pending: "प्रलंबित", win: "विजय", loss: "पराभव"
+            }
+        };
+
+        function getTrans(key) { return translations[currentLang][key] || key; }
+
+        function updateLanguageDOM() {
+            document.querySelectorAll('[data-translate]').forEach(el => {
+                const key = el.getAttribute('data-translate');
+                if(translations[currentLang][key]) el.innerText = translations[currentLang][key];
+            });
+            renderHistory(); renderMyBets();
+        }
+
+        // --- GLOBAL VARIABLES ---
+        window.balance = 0; 
+        window.isBalanceVisible = true;
+        window.currentPeriodId = "";
+        window.activeBet = null;
+        window.gameHistory = [];
+        window.userBets = []; 
+        window.isLoggedIn = false; 
+        let isTimeUp = false;
+        let lightMode = false;
+        let currentLang = 'en';
+        
+        // Pagination State
+        let currentHistoryPage = 0;
+        let currentMyBetsPage = 0;
+        const itemsPerPage = 10;
+
+        // --- AUDIO & SOUND LOGIC ---
+        let audioCtx = null;
+        let hasUserInteracted = false;
+        window.isSoundEnabled = true; 
+
+        function initAudioContext() {
+            if (!hasUserInteracted) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                hasUserInteracted = true;
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        window.toggleAudioState = function() {
+            initAudioContext(); 
+            window.isSoundEnabled = !window.isSoundEnabled;
+            const icon = document.getElementById('header-audio-icon');
+            
+            if(window.isSoundEnabled) {
+                icon.className = "fas fa-volume-high text-xl text-[#D4AF37]";
+                icon.parentElement.classList.add('text-[#D4AF37]');
+                showToast("Sound Enabled", "green");
+                playBeep(true); 
+            } else {
+                icon.className = "fas fa-volume-xmark text-xl text-gray-500";
+                icon.parentElement.classList.remove('text-[#D4AF37]');
+                showToast("Sound Muted", "red");
+            }
+        };
+
+        function playBeep(force = false) {
+            if (!audioCtx || (!window.isSoundEnabled && !force)) return;
+            
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            
+            osc.frequency.value = 1000; 
+            gain.gain.value = 0.1; 
+            
+            osc.start();
+            setTimeout(() => {
+                osc.stop();
+            }, 150); 
+        }
+
+        // --- UI HELPERS ---
+        function showToast(txt, col) { const t = document.getElementById('toast'); const icon = col === 'green' ? '<i class="fas fa-circle-check text-green-400"></i>' : '<i class="fas fa-triangle-exclamation text-red-500"></i>'; t.innerHTML = `${icon} <span>${txt}</span>`; t.style.opacity=1; setTimeout(()=>t.style.opacity=0, 3000); }
+        function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+
+        // --- AUTH UI LOGIC ---
+        function switchAuthTab(tab) {
+            document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
+            document.querySelector(`[data-tab="${tab}"]`).classList.add('active');
+            const title = document.getElementById('auth-title');
+            const btn = document.getElementById('auth-action-btn');
+            if(tab === 'login') {
+                title.innerText = "Welcome Back"; btn.innerHTML = 'LOGIN NOW <i class="fas fa-arrow-right"></i>';
+            } else {
+                title.innerText = "Create Account"; btn.innerHTML = 'REGISTER NOW <i class="fas fa-user-plus"></i>';
+            }
+        }
+        function openAuthModal() { document.getElementById('auth-modal').classList.add('active'); }
+        function openLoginSignupModal() { closeModal('auth-modal'); document.getElementById('login-signup-modal').classList.add('active'); switchAuthTab('login'); }
+
+        // --- PROFILE LOGIC ---
+        function toggleTheme() {
+            lightMode = !lightMode;
+            const body = document.body; const icon = document.getElementById('theme-icon'); const text = document.getElementById('theme-text');
+            if(lightMode) { body.classList.add('light-mode'); icon.className = "fas fa-sun text-yellow-500"; text.innerText = "Light"; } 
+            else { body.classList.remove('light-mode'); icon.className = "fas fa-moon"; text.innerText = "Dark"; }
+        }
+        function setLanguage(lang) {
+            currentLang = lang;
+            document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(`lang-${lang}`).classList.add('active');
+            updateLanguageDOM();
+            showToast(getTrans('lang_changed'), "green");
+        }
+        function openEditProfileModal() {
+             if (!window.isLoggedIn) return openAuthModal();
+             document.getElementById('edit-username-input').value = window.userProfile.username;
+             document.getElementById('edit-profile-modal').classList.add('active');
+        }
+        function saveProfileChanges() {
+            const newName = document.getElementById('edit-username-input').value;
+            if(newName.length < 3) return showToast(getTrans('name_short'), "red");
+            if(window.dbRef && window.authData) window.dbRef.updateDoc(window.authData.userRef, { username: newName });
+            window.userProfile.username = newName; updateProfileUI(); closeModal('edit-profile-modal');
+        }
+        function downloadApp() { showToast("Download Started...", "green"); }
+
+        // --- GAME LOGIC ---
+        function updateProfileUI() {
+            document.getElementById('profile-username').innerText = window.userProfile.username;
+            document.getElementById('profile-user-id').innerText = window.authData ? window.authData.sixDigitId : 'GUEST';
+            document.getElementById('ref-link-text').innerText = window.authData ? `https://ncg.game/r/${window.authData.sixDigitId}` : "https://ncg.game/r/guest";
+        }
+        function updateBalanceUI() {
+            const balEl = document.getElementById('balance-display');
+            if (!window.isDataLoaded) {
+                balEl.innerText = "---";
+                return;
+            }
+            if(window.isBalanceVisible) balEl.innerText = window.balance.toFixed(2); else balEl.innerText = "****";
+            document.getElementById('modal-bal').innerText = window.balance.toFixed(2);
+            document.getElementById('wd-balance-display').innerText = window.balance.toFixed(2);
+        }
+        function toggleBalance() { window.isBalanceVisible = !window.isBalanceVisible; updateBalanceUI(); }
+        
+        // RULES Modal
+        window.openRulesModal = function() { document.getElementById('rules-modal').classList.add('active'); }
+
+        function renderNumberIcon(num) {
+            const numStr = String(num); let bgClass = '';
+            const mult = (num === 0 || num === 5) ? 90 : 9; 
+            if ([1, 3, 7, 9].includes(num)) bgClass = 'grad-green shadow-green-900/50 border-t border-green-400/30';
+            else if ([2, 4, 6, 8].includes(num)) bgClass = 'grad-red shadow-red-900/50 border-t border-red-400/30';
+            else if (num === 0) bgClass = 'grad-0 shadow-purple-900/50 border-t border-red-400/30';
+            else if (num === 5) bgClass = 'grad-5 shadow-purple-900/50 border-t border-green-400/30';
+            return `<button onclick="openBetModal('${numStr}', ${mult})" class="h-14 rounded-2xl font-bold text-white transition-transform active:scale-95 flex flex-col items-center justify-center btn-premium ${bgClass} shadow-lg"><span class="text-lg font-mono font-extrabold drop-shadow-md">${numStr}</span></button>`;
+        }
+        function renderNumberGrid() { 
+            const gridEl = document.getElementById('number-grid'); 
+            let html = ''; for (let i = 0; i <= 9; i++) { html += renderNumberIcon(i); } 
+            gridEl.innerHTML = html; 
+        }
+
+        function getPeriodId(date) {
+            const y = date.getFullYear(); const m = String(date.getMonth() + 1).padStart(2, '0'); const d = String(date.getDate()).padStart(2, '0');
+            const totalMinutes = (date.getHours() * 60) + date.getMinutes() + 1;
+            return `${y}${m}${d}${String(totalMinutes).padStart(4, '0')}`;
+        }
+
+        function updateTimer() {
+            const now = new Date(); const sec = now.getSeconds(); const rem = 60 - sec;
+            window.currentPeriodId = getPeriodId(now); 
+            document.getElementById('period-id').innerText = window.currentPeriodId;
+            const timerEl = document.getElementById('timer');
+            timerEl.innerText = `00:${rem < 10 ? '0'+rem : rem}`;
+            document.getElementById('timer-bar').style.width = `${(rem / 60) * 100}%`;
+
+            // --- SOUND LOGIC ---
+            if(rem <= 5 && rem > 0) {
+                timerEl.style.color = "#ef4444"; 
+                document.getElementById('timer-bar').style.backgroundColor = "#ef4444"; 
+                timerEl.classList.add('timer-danger'); 
+                isTimeUp = true;
+
+                if(window.lastBeepTime !== rem) {
+                    window.lastBeepTime = rem;
+                    playBeep();
+                }
+            } else { 
+                timerEl.style.color = "#D4AF37"; 
+                document.getElementById('timer-bar').style.backgroundColor = "#D4AF37"; 
+                timerEl.classList.remove('timer-danger');
+                isTimeUp = false; 
+            }
+
+            if(rem === 60 || sec === 0) resolveRound(getPeriodId(new Date(now.getTime() - 1000)));
+        }
+
+        function resolveRound(pid) {
+            let num = Math.floor(Math.random() * 10);
+            let color = 'Violet'; 
+            let size = 'Small';
+
+            // --- 90% WIN LOGIC (RIGGED FOR DEMO) ---
+            if (window.activeBet && window.activeBet.period === pid) {
+                const shouldWin = Math.random() < 0.9; 
+                const betType = window.activeBet.type;
+
+                if (shouldWin) {
+                    if (betType === 'Green') num = [1, 3, 7, 9][Math.floor(Math.random() * 4)];
+                    else if (betType === 'Red') num = [2, 4, 6, 8][Math.floor(Math.random() * 4)];
+                    else if (betType === 'Violet') num = [0, 5][Math.floor(Math.random() * 2)];
+                    else if (betType === 'Big') num = [5, 6, 7, 8, 9][Math.floor(Math.random() * 5)];
+                    else if (betType === 'Small') num = [0, 1, 2, 3, 4][Math.floor(Math.random() * 5)];
+                    else if (!isNaN(parseInt(betType))) num = parseInt(betType);
+                } else {
+                     if (betType === 'Green') num = [0, 2, 4, 5, 6, 8][Math.floor(Math.random() * 6)];
+                    else if (betType === 'Red') num = [0, 1, 3, 5, 7, 9][Math.floor(Math.random() * 6)];
+                    else if (betType === 'Violet') num = [1, 2, 3, 4, 6, 7, 8, 9][Math.floor(Math.random() * 8)];
+                    else if (betType === 'Big') num = [0, 1, 2, 3, 4][Math.floor(Math.random() * 5)];
+                    else if (betType === 'Small') num = [5, 6, 7, 8, 9][Math.floor(Math.random() * 5)];
+                    else if (!isNaN(parseInt(betType))) {
+                        do { num = Math.floor(Math.random() * 10); } while(num === parseInt(betType));
+                    }
+                }
+            }
+
+            if([1,3,7,9].includes(num)) color = 'Green'; 
+            else if([2,4,6,8].includes(num)) color = 'Red';
+            size = num >= 5 ? 'Big' : 'Small';
+
+            // Check active user bet
+            if (window.activeBet && window.activeBet.period === pid) {
+                const bet = window.activeBet; let won = false;
+                if(bet.type === 'Green' && color === 'Green') won = true;
+                else if(bet.type === 'Red' && color === 'Red') won = true;
+                else if(bet.type === 'Big' && size === 'Big') won = true;
+                else if(bet.type === 'Small' && size === 'Small') won = true;
+                else if(bet.type === String(num)) won = true;
+                else if(bet.type === 'Violet' && (num === 0 || num === 5)) won = true;
+
+                const winAmt = won ? bet.amount * bet.multiplier : 0;
+                
+                const historyIndex = window.userBets.findIndex(b => b.period === pid);
+                if(historyIndex !== -1) {
+                    window.userBets[historyIndex].status = won ? 'Win' : 'Loss';
+                    window.userBets[historyIndex].winAmount = winAmt;
+                }
+                renderMyBets(); 
+
+                if(won) { 
+                    window.balance += winAmt; 
+                    localStorage.setItem('ncg_balance', window.balance); 
+                    if(window.dbRef && window.authData) {
+                        window.dbRef.updateDoc(window.authData.userRef, { balance: window.dbRef.increment(winAmt) });
+                    }
+                }
+                updateBalanceUI(); 
+                const m = document.getElementById('result-modal'); 
+                const iconCont = document.getElementById('result-icon-container');
+
+                // --- PREMIUM PNG ICON LOGIC ---
+                if(won) {
+                    document.getElementById('result-status').innerText = getTrans('you_won'); 
+                    document.getElementById('result-status').style.color = "#D4AF37";
+                    document.getElementById('result-msg').innerText = `+ ₹${winAmt.toFixed(2)}`;
+                    // PNG TROPHY
+                    iconCont.innerHTML = '<img src="https://cdn-icons-png.flaticon.com/512/7545/7545286.png" class="w-32 h-32 object-contain anim-pop mx-auto" alt="Win">';
+                } else {
+                    document.getElementById('result-status').innerText = getTrans('you_lost'); 
+                    document.getElementById('result-status').style.color = "#ef4444";
+                    document.getElementById('result-msg').innerText = getTrans('try_again');
+                    // PNG SAD FACE
+                    iconCont.innerHTML = '<img src="https://cdn-icons-png.flaticon.com/512/4989/4989793.png" class="w-32 h-32 object-contain anim-pop mx-auto" alt="Loss">';
+                }
+                document.getElementById('res-num').innerText = num; document.getElementById('res-size').innerText = size;
+                m.classList.add('active');
+                window.activeBet = null;
+            }
+            window.gameHistory.unshift({ period: pid, number: num, color: color, size: size });
+            if(window.gameHistory.length > 100) window.gameHistory.pop();
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const body = document.getElementById('history-body');
+            const start = currentHistoryPage * itemsPerPage;
+            const end = start + itemsPerPage;
+            const pageData = window.gameHistory.slice(start, end);
+
+            body.innerHTML = pageData.map(h => {
+                let colHex = h.color === 'Green' ? '#10b981' : (h.color === 'Red' ? '#ef4444' : '#8b5cf6');
+                return `<tr class="border-b border-white/5"><td class="p-3 text-xs font-mono text-gray-400">${h.period.slice(-4)}</td><td class="p-3 text-xl font-bold" style="color:${colHex}">${h.number}</td><td class="p-3 text-gray-300">${h.size}</td><td class="p-3 flex justify-center"><div class="w-3 h-3 rounded-full" style="background:${colHex}"></div></td></tr>`;
+            }).join('');
+
+            document.getElementById('hist-prev').disabled = currentHistoryPage === 0;
+            document.getElementById('hist-next').disabled = end >= window.gameHistory.length;
+        }
+
+        function changeHistoryPage(dir) {
+            currentHistoryPage += dir;
+            renderHistory();
+        }
+
+        function renderMyBets() {
+            const body = document.getElementById('mybets-body');
+            const msg = document.getElementById('no-bets-msg');
+            
+            if(window.userBets.length === 0) {
+                body.innerHTML = ''; msg.style.display = 'flex'; return;
+            } else {
+                msg.style.display = 'none';
+            }
+
+            const start = currentMyBetsPage * itemsPerPage;
+            const end = start + itemsPerPage;
+            const pageData = window.userBets.slice(start, end);
+
+            body.innerHTML = pageData.map(b => {
+                let statusColor = b.status === 'Win' ? 'text-green-400' : (b.status === 'Loss' ? 'text-red-500' : 'text-yellow-500');
+                let statusText = b.status === 'Pending' ? getTrans('pending') : (b.status === 'Win' ? getTrans('win') : getTrans('loss'));
+                let profitText = b.status === 'Win' ? `+${b.winAmount}` : (b.status === 'Loss' ? `-${b.amount}` : '--');
+                
+                return `<tr class="border-b border-white/5">
+                    <td class="p-3 text-xs font-mono text-gray-400">${b.period.slice(-4)}</td>
+                    <td class="p-3 text-sm font-bold text-white">${b.type}</td>
+                    <td class="p-3 text-xs text-gray-300">₹${b.amount}</td>
+                    <td class="p-3 font-bold text-xs ${statusColor}">${statusText}<br><span class="text-[10px]">${profitText}</span></td>
+                </tr>`;
+            }).join('');
+
+            document.getElementById('bets-prev').disabled = currentMyBetsPage === 0;
+            document.getElementById('bets-next').disabled = end >= window.userBets.length;
+        }
+
+        function changeMyBetsPage(dir) {
+            currentMyBetsPage += dir;
+            renderMyBets();
+        }
+
+        window.openBetModal = function(type, mult) {
+            if(!window.isLoggedIn) return openAuthModal();
+            if(isTimeUp) return showToast(getTrans('wait_round'), "red");
+            window.tempBet = { type, mult };
+            document.getElementById('selected-bet-display').innerText = type;
+            document.getElementById('bet-modal').classList.add('active');
+        };
+
+        window.confirmBet = function() {
+            const amt = parseFloat(document.getElementById('bet-amount').value);
+            if(amt > window.balance) return showToast(getTrans('insufficient'), "red");
+            window.balance -= amt;
+            
+            localStorage.setItem('ncg_balance', window.balance); 
+            
+            if(window.dbRef && window.authData) {
+                window.dbRef.updateDoc(window.authData.userRef, { balance: window.dbRef.increment(-amt) });
+            }
+            
+            updateBalanceUI();
+            
+            window.activeBet = { period: window.currentPeriodId, type: window.tempBet.type, amount: amt, multiplier: window.tempBet.mult };
+            
+            window.userBets.unshift({
+                period: window.currentPeriodId,
+                type: window.tempBet.type,
+                amount: amt,
+                status: 'Pending',
+                winAmount: 0
+            });
+            renderMyBets(); 
+
+            closeModal('bet-modal');
+            showToast(getTrans('bet_placed'), "green");
+        };
+        
+        function setAmt(v) { document.getElementById('bet-amount').value = v; }
+        function changeAmt(m) { const el = document.getElementById('bet-amount'); el.value = Math.max(10, Math.floor(el.value * m)); }
+        
+        window.switchMainTab = function(tab) {
+            ['play','share','profile'].forEach(t => {
+                document.getElementById(`view-${t}`).style.display = t===tab ? 'block' : 'none';
+                document.getElementById(`nav-${t}`).classList.toggle('active', t===tab);
+            });
+        };
+
+        window.switchInnerTab = function(t) {
+            const rec = document.getElementById('view-record'); const my = document.getElementById('view-mybets');
+            const tabRec = document.getElementById('tab-record'); const tabMy = document.getElementById('tab-mybets');
+            if(t==='record') { rec.style.display='block'; my.style.display='none'; tabRec.classList.add('text-[#D4AF37]','border-[#D4AF37]'); tabMy.classList.remove('text-[#D4AF37]','border-[#D4AF37]'); }
+            else { rec.style.display='none'; my.style.display='block'; tabMy.classList.add('text-[#D4AF37]','border-[#D4AF37]'); tabRec.classList.remove('text-[#D4AF37]','border-[#D4AF37]'); }
+        };
+
+        function copyRefLink() { navigator.clipboard.writeText("https://ncg.game/r/ROYAL").then(()=>showToast("Copied!","green")); }
+
+        // --- DEPOSIT/WITHDRAW LOGIC ---
+        function handleDepositClick() {
+            if (!window.isLoggedIn) return openAuthModal();
+            document.getElementById('deposit-modal').classList.add('active');
+        }
+        function selectDepAmt(amount) { document.getElementById('deposit-amount-input').value = amount; }
+        function redirectToPayment() {
+            const amt = document.getElementById('deposit-amount-input').value;
+            if(!amt || amt < 100) return showToast(getTrans('min_dep'), "red");
+            window.location.href = `upi://pay?pa=ncgames@upi&pn=NCGames&am=${amt}&cu=INR`;
+        }
+        function submitDeposit() {
+            const utr = document.getElementById('utr-input').value;
+            if(utr.length < 12) return showToast(getTrans('invalid_utr'), "red");
+            const depositAmount = parseFloat(document.getElementById('deposit-amount-input').value) || 100;
+            if (window.dbRef && window.authData) {
+                window.dbRef.updateDoc(window.authData.userRef, { 
+                    balance: window.dbRef.increment(depositAmount), 
+                    hasDeposited100: true 
+                });
+            } else {
+                window.balance += depositAmount; window.hasDeposited100 = true; updateBalanceUI();
+            }
+            showToast(`₹${depositAmount} ${getTrans('added')}`, "green");
+            closeModal('deposit-modal');
+        }
+
+        function handleWithdrawClick() {
+            if (!window.isLoggedIn) return openAuthModal();
+            document.getElementById('withdraw-modal').classList.add('active');
+            switchWithdrawTab('upi');
+        }
+        
+        function openDepositFromLock() { closeModal('withdraw-lock-modal'); document.getElementById('deposit-modal').classList.add('active'); }
+        
+        function switchWithdrawTab(t) {
+            const viewUpi = document.getElementById('wd-view-upi'); const viewBank = document.getElementById('wd-view-bank');
+            const tabUpi = document.getElementById('wd-tab-upi'); const tabBank = document.getElementById('wd-tab-bank');
+            if(t === 'upi') { 
+                viewUpi.classList.remove('hidden'); viewBank.classList.add('hidden'); 
+                tabUpi.classList.add('border-[#D4AF37]', 'text-[#D4AF37]'); tabBank.classList.remove('border-[#D4AF37]', 'text-[#D4AF37]'); 
+            } else { 
+                viewBank.classList.remove('hidden'); viewUpi.classList.add('hidden'); 
+                tabBank.classList.add('border-[#D4AF37]', 'text-[#D4AF37]'); tabUpi.classList.remove('border-[#D4AF37]', 'text-[#D4AF37]'); 
+            }
+        }
+        
+        function submitWithdraw() {
+            if (!window.hasDeposited100) {
+                closeModal('withdraw-modal');
+                document.getElementById('withdraw-lock-modal').classList.add('active');
+                return;
+            }
+
+            const amount = parseFloat(document.getElementById('wd-amount').value);
+            if (isNaN(amount) || amount < 500) return showToast(getTrans('min_wd'), "red");
+            if (amount > window.balance) return showToast(getTrans('insufficient'), "red");
+            
+            if(window.dbRef && window.authData) window.dbRef.updateDoc(window.authData.userRef, { balance: window.dbRef.increment(-amount) });
+            else { window.balance -= amount; updateBalanceUI(); }
+            
+            showToast(getTrans('wd_pending'), "green"); 
+            closeModal('withdraw-modal');
+        }
+
+        // --- INIT ---
+        window.onload = function() {
+            renderNumberGrid();
+            for(let i=0; i<20; i++) resolveRound("INIT"); 
+        };
+        setInterval(updateTimer, 1000);
+    </script>
+</body>
+</html>
